@@ -26,8 +26,7 @@ from evolution_optimized import (
 st.set_page_config(
     page_title="Diesel Fuel Optimizer",
     page_icon="⛽",
-    layout="wide",
-    initial_sidebar_state="expanded"
+    layout="wide"
 )
 
 # Custom CSS
@@ -63,84 +62,91 @@ st.markdown("""
 # Header
 st.markdown('<p class="main-header">⛽ Diesel Fuel Optimizer</p>', unsafe_allow_html=True)
 st.markdown("**Generate optimized diesel fuel candidates using evolutionary algorithms**")
+st.header("⚙️ Optimization Configuration")
 
-# Sidebar - Configuration
-st.sidebar.header("⚙️ Configuration")
+with st.container():
+    col_main, col_adv = st.columns([2, 1])
 
-with st.sidebar:
-    st.subheader("Target Properties")
-    target_cn = st.number_input(
-        "Target Cetane Number (CN)",
-        min_value=40.0,
-        max_value=100.0,
-        value=50.0,
-        step=1.0,
-        help="Desired cetane number for fuel candidates"
-    )
-    
-    minimize_ysi = st.checkbox(
-        "Minimize Yield Sooting Index (YSI)",
-        value=True,
-        help="Optimize for lower soot emissions"
-    )
-    
-    st.divider()
-    
-    st.subheader("🔬 Advanced Settings")
-    
-    with st.expander("Algorithm Parameters"):
+    # === Main target controls ===
+    with col_main:
+        st.subheader("🎯 Target Properties")
+
+        target_cn = st.number_input(
+            "Target Cetane Number (CN)",
+            min_value=40.0,
+            max_value=100.0,
+            value=50.0,
+            step=1.0,
+            help="Desired cetane number for fuel candidates"
+        )
+
+        minimize_ysi = st.checkbox(
+            "Minimize Yield Sooting Index (YSI)",
+            value=True,
+            help="Optimize for lower soot emissions"
+        )
+
+    # === Algorithm controls ===
+    with col_adv:
+        st.subheader("🧬 Algorithm Settings")
+
         generations = st.slider(
-            "Number of Generations",
+            "Generations",
             min_value=3,
             max_value=20,
-            value=5,
-            help="More generations = better results but slower"
+            value=5
         )
-        
+
         population_size = st.slider(
             "Population Size",
             min_value=50,
             max_value=300,
             value=100,
-            step=50,
-            help="Larger population = more diversity"
+            step=50
         )
-        
+
         mutations_per_parent = st.slider(
             "Mutations per Parent",
             min_value=3,
             max_value=10,
-            value=5,
-            help="Number of variations to generate per molecule"
+            value=5
         )
-    
-    with st.expander("Property Constraints"):
-        use_bp_filter = st.checkbox("Filter by Boiling Point", value=True)
-        if use_bp_filter:
-            col1, col2 = st.columns(2)
-            with col1:
-                min_bp = st.number_input("Min BP (°C)", value=60.0)
-            with col2:
-                max_bp = st.number_input("Max BP (°C)", value=250.0)
-        else:
-            min_bp, max_bp = 60.0, 250.0
-        
-        use_density_filter = st.checkbox("Filter by Density", value=True)
-        if use_density_filter:
-            min_density = st.number_input("Min Density (kg/m³)", value=720.0)
-        else:
-            min_density = 720.0
-        
-        use_lhv_filter = st.checkbox("Filter by Lower Heating Value", value=True)
-        if use_lhv_filter:
-            min_lhv = st.number_input("Min LHV (MJ/kg)", value=30.0)
-        else:
-            min_lhv = 30.0
 
-    st.divider()
+    
+    with st.expander("🔬 Property Constraints", expanded=False):
+
+    use_bp_filter = st.checkbox("Filter by Boiling Point", value=True)
+    if use_bp_filter:
+        col1, col2 = st.columns(2)
+        with col1:
+            min_bp = st.number_input("Min BP (°C)", value=60.0)
+        with col2:
+            max_bp = st.number_input("Max BP (°C)", value=250.0)
+    else:
+        min_bp, max_bp = 60.0, 250.0
+
+    use_density_filter = st.checkbox("Filter by Density", value=True)
+    min_density = (
+        st.number_input("Min Density (kg/m³)", value=720.0)
+        if use_density_filter else 720.0
+    )
+
+    use_lhv_filter = st.checkbox("Filter by Lower Heating Value", value=True)
+    min_lhv = (
+        st.number_input("Min LHV (MJ/kg)", value=30.0)
+        if use_lhv_filter else 30.0
+    )
+
     
     # Run button
-    run_optimization = st.button("🚀 Run Optimization", type="primary")
+    st.divider()
+
+    run_optimization = st.button(
+        "🚀 Run Optimization",
+        type="primary",
+        use_container_width=True
+    )
+
 
 # Main content
 if 'results' not in st.session_state:
@@ -148,26 +154,6 @@ if 'results' not in st.session_state:
     st.session_state.pareto = None
     st.session_state.config = None
 
-# Show initial dataset info
-if st.session_state.results is None:
-    st.info("👈 Configure your optimization parameters in the sidebar and click **Run Optimization** to start!")
-    
-    with st.expander("ℹ️ About This Tool"):
-        st.markdown("""
-        This tool uses **evolutionary algorithms** to discover optimal diesel fuel candidates:
-        
-        1. **Define Target**: Set your desired cetane number and optimization goals
-        2. **Set Constraints**: Configure property filters (boiling point, density, LHV)
-        3. **Evolution**: The algorithm mutates and selects the best molecules over multiple generations
-        4. **Results**: Get ranked fuel candidates optimized for your specifications
-        
-        **Key Metrics:**
-        - **Cetane Number (CN)**: Ignition quality (higher = better ignition)
-        - **Yield Sooting Index (YSI)**: Soot formation tendency (lower = cleaner)
-        - **Boiling Point (BP)**: Volatility indicator
-        - **Density**: Fuel density
-        - **Lower Heating Value (LHV)**: Energy content
-        """)
     
     # Show dataset preview
     st.subheader("📊 Initial Dataset")

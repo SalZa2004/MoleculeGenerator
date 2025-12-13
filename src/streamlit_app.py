@@ -114,28 +114,27 @@ with st.container():
 
     
     with st.expander("🔬 Property Constraints", expanded=False):
-
-    use_bp_filter = st.checkbox("Filter by Boiling Point", value=True)
-    if use_bp_filter:
-        col1, col2 = st.columns(2)
-        with col1:
-            min_bp = st.number_input("Min BP (°C)", value=60.0)
-        with col2:
-            max_bp = st.number_input("Max BP (°C)", value=250.0)
-    else:
-        min_bp, max_bp = 60.0, 250.0
-
-    use_density_filter = st.checkbox("Filter by Density", value=True)
-    min_density = (
-        st.number_input("Min Density (kg/m³)", value=720.0)
-        if use_density_filter else 720.0
-    )
-
-    use_lhv_filter = st.checkbox("Filter by Lower Heating Value", value=True)
-    min_lhv = (
-        st.number_input("Min LHV (MJ/kg)", value=30.0)
-        if use_lhv_filter else 30.0
-    )
+        use_bp_filter = st.checkbox("Filter by Boiling Point", value=True)
+        if use_bp_filter:
+            col1, col2 = st.columns(2)
+            with col1:
+                min_bp = st.number_input("Min BP (°C)", value=60.0)
+            with col2:
+                max_bp = st.number_input("Max BP (°C)", value=250.0)
+        else:
+            min_bp, max_bp = 60.0, 250.0
+    
+        use_density_filter = st.checkbox("Filter by Density", value=True)
+        min_density = (
+            st.number_input("Min Density (kg/m³)", value=720.0)
+            if use_density_filter else 720.0
+        )
+    
+        use_lhv_filter = st.checkbox("Filter by Lower Heating Value", value=True)
+        min_lhv = (
+            st.number_input("Min LHV (MJ/kg)", value=30.0)
+            if use_lhv_filter else 30.0
+        )
 
     
     # Run button

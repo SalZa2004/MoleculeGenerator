@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import random
 from rdkit import Chem
+from rdkit.Chem import Descriptors
 from crem.crem import mutate_mol
 from sklearn.base import BaseEstimator, RegressorMixin
 from huggingface_hub import hf_hub_download

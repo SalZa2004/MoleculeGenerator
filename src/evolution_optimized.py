@@ -9,7 +9,6 @@ import pandas as pd
 import random
 from rdkit import Chem
 from crem.crem import mutate_mol
-import wandb
 from sklearn.base import BaseEstimator, RegressorMixin
 from mordred import Calculator, descriptors
 from huggingface_hub import hf_hub_download
@@ -425,7 +424,7 @@ class MolecularEvolution:
                          f"Pareto size: {len(front)}")
         
         print(print_msg)
-        wandb.log(log_dict)
+
     
     def _generate_offspring(self, survivors: List[Molecule]) -> List[Molecule]:
         """Generate offspring from survivors."""
@@ -556,18 +555,6 @@ def display_results(final_df: pd.DataFrame, pareto_df: pd.DataFrame, minimize_ys
 def main():
     """Main execution function."""
     config = get_user_config()
-    
-    project_name = "cetane-ysi-pareto" if config.minimize_ysi else "cetane-optimization"
-    wandb.init(project=project_name, config=asdict(config))
-    
-    evolution = MolecularEvolution(config)
-    final_df, pareto_df = evolution.evolve()
-    
-    # Log to wandb
-    wandb.log({"final": wandb.Table(dataframe=final_df)})
-    if config.minimize_ysi and not pareto_df.empty:
-        wandb.log({"pareto": wandb.Table(dataframe=pareto_df)})
-    wandb.finish()
     
     # Display and save results
     display_results(final_df, pareto_df, config.minimize_ysi)

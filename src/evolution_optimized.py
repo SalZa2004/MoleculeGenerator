@@ -13,7 +13,7 @@ from crem.crem import mutate_mol
 from sklearn.base import BaseEstimator, RegressorMixin
 from huggingface_hub import hf_hub_download
 
-from shared_features import FeatureSelector, featurize_df
+from shared_features import FeatureSelector, featurize_df, cached_featurize_smiles
 from data_prep import df
 
 # === Project Setup ===

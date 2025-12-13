@@ -149,6 +149,8 @@ class EvolutionConfig:
     survivor_fraction: float = 0.5  # New: configurable survivor ratio
     min_bp: float = 60
     max_bp: float = 250
+    min_lhv: float = 30
+    use_lhv_filter: bool = True
     min_density: float = 720
     use_bp_filter: bool = True
     use_density_filter: bool = True

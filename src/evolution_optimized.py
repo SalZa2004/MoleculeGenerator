@@ -78,7 +78,18 @@ class GenericPredictor:
         if isinstance(smiles_list, str):
             smiles_list = [smiles_list]
         
-        X_full = featurize_df(smiles_list, return_df=False)
+        X_rows = []
+        valid_smiles = []
+
+        for s in smiles_list:
+            feats = cached_featurize_smiles(s)
+            if feats is not None:
+                X_rows.append(feats)
+                valid_smiles.append(s)
+        if not X_rows:
+            return []
+        X_full = np.vstack(X_rows)
+
         
         if X_full is None:
             print(f"⚠ Warning: No valid molecules found for {self.property_name}!")

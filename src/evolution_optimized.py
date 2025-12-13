@@ -125,7 +125,7 @@ USE_LOCAL_MODELS = os.getenv('USE_LOCAL_MODELS', 'false').lower() == 'true'
 HF_MODEL_REPOS = {
     'cn': "SalZa2004/Cetane_Number_Predictor",      # e.g., "john/cetane-predictor"
     'ysi': "SalZa2004/YSI_Predictor",
-    'bp': "SalZa2004/BP_Predictor",
+    'bp': "SalZa2004/Boiling_Point_Predictor",
     'density': "SalZa2004/Density_Predictor",
     'lhv': "SalZa2004/LHV_Predictor",
 }

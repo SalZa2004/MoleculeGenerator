@@ -328,8 +328,8 @@ class Population:
 
 class MolecularEvolution:
     """Main evolutionary algorithm coordinator."""
-    
-    REP_DB_PATH = PROJECT_ROOT / "diesel_fragments.db"
+    BASE_ROOT = Path(__file__).resolve().parent.parent
+    REP_DB_PATH = BASE_ROOT / "diesel_fragments.db"
     
     def __init__(self, config: EvolutionConfig):
         self.config = config

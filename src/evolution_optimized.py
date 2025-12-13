@@ -335,24 +335,30 @@ class MolecularEvolution:
         self.predictor = PropertyPredictor(config)
         self.population = Population(config)
     
+
     def _mutate_molecule(self, mol: Chem.Mol) -> List[str]:
         """Generate mutations for a molecule using CREM."""
-        mol = Chem.MolFromSmiles(smiles)
         if mol is None:
-            continue
+            return []
+        # Early cheap filters
         if mol.GetNumHeavyAtoms() > 30:
-            continue
-        if Chem.Descriptors.MolWt(mol) > 400:
-            continue
+            return []
+        if Descriptors.MolWt(mol) > 400:
+            return []
         try:
-            mutants = list(mutate_mol(
+            mutants = mutate_mol(
                 mol,
                 db_name=str(self.REP_DB_PATH),
                 max_size=2,
                 return_mol=False
-            ))
-            return [m for m in mutants if m and m not in self.population.seen_smiles]
-        except Exception:
+            )
+            return [
+                m for m in mutants
+                if m and m not in self.population.seen_smiles
+            ]
+        
+        except Exception as e:
+            print(f"CREM mutation failed: {e}")
             return []
     
     def _create_molecules(self, smiles_list: List[str]) -> List[Molecule]:

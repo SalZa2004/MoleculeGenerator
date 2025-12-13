@@ -13,6 +13,7 @@ import wandb
 from sklearn.base import BaseEstimator, RegressorMixin
 from mordred import Calculator, descriptors
 from meta_model import MetaModel
+from huggingface_hub import hf_hub_download
 
 # === Project Setup ===
 PROJECT_ROOT = Path.cwd()
@@ -26,31 +27,51 @@ from data_prep import df
 class GenericPredictor:
     """Generic predictor that works for any property model."""
     
-    def __init__(self, model_dir: Path, property_name: str):
+    def __init__(self, repo_id: str, property_name: str, use_local: bool = False, local_dir: Optional[Path] = None):
         """
-        Initialize predictor from a model directory.
+        Initialize predictor from Hugging Face Hub or local directory.
         
         Args:
-            model_dir: Path to the model directory containing artifacts/
+            repo_id: Hugging Face repo ID (e.g., "username/cn-predictor")
             property_name: Name of the property (for display purposes)
+            use_local: If True, load from local directory instead of HF Hub
+            local_dir: Local directory path (only used if use_local=True)
         """
         print(f"Loading {property_name} Predictor...")
         
-        artifact_dir = model_dir / "artifacts"
-        model_path = artifact_dir / "model.joblib"
-        selector_path = artifact_dir / "selector.joblib"
+        if use_local and local_dir:
+            # Load from local files (for development)
+            artifact_dir = local_dir / "artifacts"
+            model_path = artifact_dir / "model.joblib"
+            selector_path = artifact_dir / "selector.joblib"
+            
+            print(f">>> Loading from local: {model_path}")
+            self.model = joblib.load(model_path)
+            self.selector = FeatureSelector.load(selector_path)
+        else:
+            # Load from Hugging Face Hub
+            print(f">>> Downloading from Hugging Face: {repo_id}")
+            
+            try:
+                model_path = hf_hub_download(
+                    repo_id=repo_id,
+                    filename="model.joblib",
+                    cache_dir=".cache"
+                )
+                selector_path = hf_hub_download(
+                    repo_id=repo_id,
+                    filename="selector.joblib",
+                    cache_dir=".cache"
+                )
+                
+                print(f">>> Model downloaded to: {model_path}")
+                self.model = joblib.load(model_path)
+                self.selector = FeatureSelector.load(selector_path)
+            except Exception as e:
+                print(f"❌ Failed to download from HF Hub: {e}")
+                raise
         
-        # Debug info
-        print(f">>> MODEL PATH: {model_path}")
-        print(f">>> SELECTOR PATH: {selector_path}")
-        print(f">>> MODEL EXISTS: {model_path.exists()}")
-        print(f">>> SELECTOR EXISTS: {selector_path.exists()}")
-        
-        # Load artifacts
-        self.model = joblib.load(model_path)
-        self.selector = FeatureSelector.load(selector_path)
         self.property_name = property_name
-        
         print(f"✓ {property_name} Predictor ready!\n")
     
     def predict(self, smiles_list):
@@ -97,8 +118,20 @@ class GenericPredictor:
         return all_results
 
 
-# Predictor paths relative to project root
-PREDICTOR_PATHS = {
+# Configuration: Use environment variable to switch between local and HF Hub
+USE_LOCAL_MODELS = os.getenv('USE_LOCAL_MODELS', 'false').lower() == 'true'
+
+# Hugging Face model repositories (UPDATE THESE WITH YOUR REPO IDS)
+HF_MODEL_REPOS = {
+    'cn': "your-username/cn-predictor",      # e.g., "john/cetane-predictor"
+    'ysi': "your-username/ysi-predictor",
+    'bp': "your-username/bp-predictor",
+    'density': "your-username/density-predictor",
+    'lhv': "your-username/lhv-predictor",
+}
+
+# Local predictor paths (only used if USE_LOCAL_MODELS=true)
+LOCAL_PREDICTOR_PATHS = {
     'cn': PROJECT_ROOT / "cn_predictor_model" / "cn_model",
     'ysi': PROJECT_ROOT / "ysi_predictor_model" / "ysi_model",
     'bp': PROJECT_ROOT / "bp_predictor_model" / "bp_model",
@@ -112,16 +145,14 @@ class EvolutionConfig:
     target_cn: float
     minimize_ysi: bool = True
     generations: int = 6
-    population_size: int = 50
+    population_size: int = 100
     mutations_per_parent: int = 5
     survivor_fraction: float = 0.5  # New: configurable survivor ratio
     min_bp: float = 60
     max_bp: float = 250
     min_density: float = 720
-    min_lhv: float = 30
     use_bp_filter: bool = True
     use_density_filter: bool = True
-    use_lhv_filter: bool = True
     batch_size: int = 50
     max_offspring_attempts: int = 10  # New: multiplier for attempt limit
 
@@ -158,36 +189,37 @@ class PropertyPredictor:
         # Initialize only the predictors we need
         self.predictors = {}
         
+        # Helper function to create predictor
+        def create_predictor(prop_name: str, display_name: str):
+            if USE_LOCAL_MODELS:
+                return GenericPredictor(
+                    repo_id="",  # Not used for local
+                    property_name=display_name,
+                    use_local=True,
+                    local_dir=LOCAL_PREDICTOR_PATHS[prop_name]
+                )
+            else:
+                return GenericPredictor(
+                    repo_id=HF_MODEL_REPOS[prop_name],
+                    property_name=display_name,
+                    use_local=False
+                )
+        
         # Always need CN predictor
-        self.predictors['cn'] = GenericPredictor(
-            PREDICTOR_PATHS['cn'], 
-            'Cetane Number'
-        )
+        self.predictors['cn'] = create_predictor('cn', 'Cetane Number')
         
         # Conditional predictors
         if config.minimize_ysi:
-            self.predictors['ysi'] = GenericPredictor(
-                PREDICTOR_PATHS['ysi'], 
-                'YSI'
-            )
+            self.predictors['ysi'] = create_predictor('ysi', 'YSI')
         
         if config.use_bp_filter:
-            self.predictors['bp'] = GenericPredictor(
-                PREDICTOR_PATHS['bp'], 
-                'Boiling Point'
-            )
+            self.predictors['bp'] = create_predictor('bp', 'Boiling Point')
         
         if config.use_density_filter:
-            self.predictors['density'] = GenericPredictor(
-                PREDICTOR_PATHS['density'], 
-                'Density'
-            )
+            self.predictors['density'] = create_predictor('density', 'Density')
         
         if config.use_lhv_filter:
-            self.predictors['lhv'] = GenericPredictor(
-                PREDICTOR_PATHS['lhv'], 
-                'Lower Heating Value'
-            )
+            self.predictors['lhv'] = create_predictor('lhv', 'Lower Heating Value')
         
         # Define validation rules
         self.validators = {

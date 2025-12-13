@@ -337,6 +337,13 @@ class MolecularEvolution:
     
     def _mutate_molecule(self, mol: Chem.Mol) -> List[str]:
         """Generate mutations for a molecule using CREM."""
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            continue
+        if mol.GetNumHeavyAtoms() > 30:
+            continue
+        if Chem.Descriptors.MolWt(mol) > 400:
+            continue
         try:
             mutants = list(mutate_mol(
                 mol,

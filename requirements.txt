@@ -1,3 +1,10 @@
-altair
-pandas
-streamlit
+streamlit==1.28.0
+pandas==2.0.3
+numpy==1.24.3
+plotly==5.17.0
+rdkit==2023.9.1
+scikit-learn==1.3.0
+joblib==1.3.2
+mordred==1.2.0
+crem==0.2.10
+wandb==0.15.12

@@ -14,13 +14,14 @@ from sklearn.base import BaseEstimator, RegressorMixin
 from mordred import Calculator, descriptors
 from huggingface_hub import hf_hub_download
 
+from shared_features import FeatureSelector, featurize_df
+from data_prep import df
+
 # === Project Setup ===
 PROJECT_ROOT = Path.cwd()
 SRC_DIR = PROJECT_ROOT / "src"
 sys.path.append(str(PROJECT_ROOT))
 
-from shared_features import FeatureSelector, featurize_df
-from data_prep import df
 
 
 class GenericPredictor:

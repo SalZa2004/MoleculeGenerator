@@ -10,7 +10,6 @@ import random
 from rdkit import Chem
 from crem.crem import mutate_mol
 from sklearn.base import BaseEstimator, RegressorMixin
-from mordred import Calculator, descriptors
 from huggingface_hub import hf_hub_download
 
 from shared_features import FeatureSelector, featurize_df

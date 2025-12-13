@@ -8,6 +8,9 @@ import sys
 from dataclasses import asdict
 import time
 
+from shared_features import FeatureSelector
+
+sys.modules['__main__'].FeatureSelector = FeatureSelector
 # Add your project to path
 PROJECT_ROOT = Path.cwd()
 sys.path.append(str(PROJECT_ROOT))

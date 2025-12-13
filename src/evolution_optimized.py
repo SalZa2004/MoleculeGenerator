@@ -12,7 +12,6 @@ from crem.crem import mutate_mol
 import wandb
 from sklearn.base import BaseEstimator, RegressorMixin
 from mordred import Calculator, descriptors
-from meta_model import MetaModel
 from huggingface_hub import hf_hub_download
 
 # === Project Setup ===

@@ -122,11 +122,11 @@ USE_LOCAL_MODELS = os.getenv('USE_LOCAL_MODELS', 'false').lower() == 'true'
 
 # Hugging Face model repositories (UPDATE THESE WITH YOUR REPO IDS)
 HF_MODEL_REPOS = {
-    'cn': "your-username/cn-predictor",      # e.g., "john/cetane-predictor"
-    'ysi': "your-username/ysi-predictor",
-    'bp': "your-username/bp-predictor",
-    'density': "your-username/density-predictor",
-    'lhv': "your-username/lhv-predictor",
+    'cn': "SalZa2004/Cetane_Number_Predictor",      # e.g., "john/cetane-predictor"
+    'ysi': "your-username/YSI_Predictor",
+    'bp': "your-username/BP_Predictor",
+    'density': "your-username/Density_Predictor",
+    'lhv': "your-username/LHV_Predictor",
 }
 
 # Local predictor paths (only used if USE_LOCAL_MODELS=true)

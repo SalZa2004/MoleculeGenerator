@@ -24,7 +24,7 @@ from evolution_optimized import (
 
 # Page config
 st.set_page_config(
-    page_title="Diesel Fuel Optimizer",
+    page_title="Generative Molecule Design",
     page_icon="⛽",
     layout="wide"
 )
@@ -60,8 +60,8 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # Header
-st.markdown('<p class="main-header">⛽ Diesel Fuel Optimizer</p>', unsafe_allow_html=True)
-st.markdown("**Generate optimized diesel fuel candidates using evolutionary algorithms**")
+st.markdown('<p class="main-header">⛽ Generative Molecule Design</p>', unsafe_allow_html=True)
+st.markdown("**Generate optimised diesel fuel candidates using Genetic Algorithm**")
 st.header("⚙️ Optimization Configuration")
 
 with st.container():

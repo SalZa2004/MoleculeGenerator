@@ -11,7 +11,7 @@ TARGET_CN = "cn"      # Cetane number
 N_FOLDS = 5
 TOP_K = 5
 print("Connecting to SQLite database...")
-conn = sqlite3.connect(DB_PATH)
+conn = sqlite3.connect('database_main.db')
 
 query = """
 SELECT 

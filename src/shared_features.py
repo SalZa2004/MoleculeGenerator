@@ -6,6 +6,10 @@ from sklearn.model_selection import train_test_split
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(__file__))
 DB_PATH = os.path.join(PROJECT_ROOT, "data", "database", "database_main.db")
+from functools import lru_cache
+
+
+
 
 def load_raw_data():
     """Load raw data from database."""
@@ -111,7 +115,13 @@ def featurize_df(df, smiles_col="SMILES", return_df=True):
         return X, df_valid
     else:
         return X
+@lru_cache(maxsize=50_000)
 
+def cached_featurize_smiles(smiles: str):
+    X = featurize_df([smiles], return_df=False)
+    if X is None:
+        return None
+    return X[0]  # single feature vector
 
 # ============================================================================
 # 3. FEATURE SELECTOR CLASS

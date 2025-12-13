@@ -4,8 +4,8 @@ import pandas as pd
 from sklearn.model_selection import train_test_split
 import os
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(__file__))   # goes from src/ → project root
-DB_PATH = os.path.join(PROJECT_ROOT, "database_main.db")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, "fuel.db")
 
 TARGET_CN = "cn"      # Cetane number
 N_FOLDS = 5

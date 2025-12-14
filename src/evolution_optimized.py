@@ -88,7 +88,6 @@ class GenericPredictor:
         if not X_rows:
             return []
         X_full = np.vstack(X_rows)
-
         
         if X_full is None:
             print(f"⚠ Warning: No valid molecules found for {self.property_name}!")
@@ -200,11 +199,11 @@ class PropertyPredictor:
         
         # Helper function to create predictor
         def create_predictor(prop_name: str, display_name: str):
-                return GenericPredictor(
-                    repo_id=HF_MODEL_REPOS[prop_name],
-                    property_name=display_name,
-                    use_local=False
-                )
+            return GenericPredictor(
+                repo_id=HF_MODEL_REPOS[prop_name],
+                property_name=display_name,
+                use_local=False
+            )
         
         # Always need CN predictor
         self.predictors['cn'] = create_predictor('cn', 'Cetane Number')
@@ -230,7 +229,7 @@ class PropertyPredictor:
             'bp': lambda v: self.config.min_bp <= v <= self.config.max_bp,
             'density': lambda v: v > self.config.min_density,
             'lhv': lambda v: v > self.config.min_lhv,
-            'dynamic_viscosity': lambda v: self.config.min_dynamic_viscosity <= v <= self.config.max_dynamic_viscosity
+            'dynamic_viscosity': lambda v: self.config.min_dynamic_viscosity < v <= self.config.max_dynamic_viscosity
         }
     
     def _safe_predict(self, predictions: List) -> List[Optional[float]]:
@@ -257,7 +256,7 @@ class PropertyPredictor:
         """Predict all properties for a batch of SMILES."""
         return {
             prop: self._predict_batch(prop, smiles_list)
-            for prop in ['cn', 'ysi', 'bp', 'density', 'lhv', 'dynamic_viscosity']  # ✅ FIXED: Added dynamic_viscosity
+            for prop in ['cn', 'ysi', 'bp', 'density', 'lhv', 'dynamic_viscosity']
             if prop in self.predictors  # Only predict if predictor exists
         }
     
@@ -340,7 +339,6 @@ class MolecularEvolution:
         self.predictor = PropertyPredictor(config)
         self.population = Population(config)
     
-
     def _mutate_molecule(self, mol: Chem.Mol) -> List[str]:
         """Generate mutations for a molecule using CREM."""
         if mol is None:
@@ -361,7 +359,6 @@ class MolecularEvolution:
                 m for m in mutants
                 if m and m not in self.population.seen_smiles
             ]
-        
         except Exception as e:
             print(f"CREM mutation failed: {e}")
             return []
@@ -380,12 +377,12 @@ class MolecularEvolution:
             props = {k: v[i] for k, v in predictions.items()}
             
             # Validate required properties
-            if props['cn'] is None:
+            if props.get('cn') is None:
                 continue
             if self.config.minimize_ysi and props.get('ysi') is None:
                 continue
             
-            # ✅ FIXED: Validate filtered properties including dynamic_viscosity
+            # Validate filtered properties
             if not all(self.predictor.is_valid(k, props.get(k)) for k in ['bp', 'density', 'lhv', 'dynamic_viscosity']):
                 continue
             
@@ -442,7 +439,6 @@ class MolecularEvolution:
                          f"Pareto size: {len(front)}")
         
         print(print_msg)
-
     
     def _generate_offspring(self, survivors: List[Molecule]) -> List[Molecule]:
         """Generate offspring from survivors."""
@@ -492,8 +488,9 @@ class MolecularEvolution:
             self.population = new_pop
     
     def _generate_results(self) -> Tuple[pd.DataFrame, pd.DataFrame]:
+        """Generate final results DataFrames."""
         final_df = self.population.to_dataframe()
-    
+
         if self.config.minimize_ysi and "ysi" in final_df.columns:
             final_df = final_df[
                 (final_df["cn_error"] < 5) &
@@ -502,23 +499,20 @@ class MolecularEvolution:
     
             # overwrite rank safely
             final_df["rank"] = range(1, len(final_df) + 1)
-    
+        
+        if self.config.minimize_ysi:
             pareto_mols = self.population.pareto_front()
             pareto_df = pd.DataFrame([m.to_dict() for m in pareto_mols])
-    
-            if not pareto_df.empty and "ysi" in pareto_df.columns:
+            
+            if not pareto_df.empty:
                 pareto_df = pareto_df[
-                    (pareto_df["cn_error"] < 5) &
-                    (pareto_df["ysi"] < 50)
+                    (pareto_df['cn_error'] < 5) & (pareto_df['ysi'] < 50)
                 ].sort_values(["cn_error", "ysi"], ascending=True)
-    
-                pareto_df["rank"] = range(1, len(pareto_df) + 1)
+                pareto_df.insert(0, 'rank', range(1, len(pareto_df) + 1))
         else:
             pareto_df = pd.DataFrame()
-    
+        
         return final_df, pareto_df
-
-
     
     def evolve(self) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """Run the evolutionary algorithm."""
@@ -569,7 +563,6 @@ def save_results(final_df: pd.DataFrame, pareto_df: pd.DataFrame, minimize_ysi: 
 
 def display_results(final_df: pd.DataFrame, pareto_df: pd.DataFrame, minimize_ysi: bool):
     """Display results to console."""
-    # ✅ FIXED: Added dynamic_viscosity to display columns
     cols = ["rank", "smiles", "cn", "cn_error"]
     if minimize_ysi and "ysi" in final_df.columns:
         cols.append("ysi")

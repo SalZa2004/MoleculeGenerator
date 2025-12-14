@@ -498,7 +498,6 @@ class MolecularEvolution:
             self.population = new_pop
     
     def _generate_results(self) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """Generate final results DataFrames."""
         final_df = self.population.to_dataframe()
     
         if self.config.minimize_ysi:

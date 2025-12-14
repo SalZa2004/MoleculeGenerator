@@ -341,7 +341,7 @@ if st.session_state.results is not None and not st.session_state.results.empty:
     tab1, tab2, tab3 = st.tabs(["🏆 Top Candidates", "🎯 Pareto Front", "📥 Download"])
 
     with tab1:
-        st.subheader("Top 20 Fuel Candidates")
+        st.subheader("Best Fuel Candidates")
 
         # Prepare display columns
         display_cols = ["rank", "smiles", "cn", "cn_error"]

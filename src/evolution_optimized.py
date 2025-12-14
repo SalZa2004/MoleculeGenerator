@@ -344,10 +344,7 @@ class MolecularEvolution:
         if mol is None:
             return []
         # Early cheap filters
-        if mol.GetNumHeavyAtoms() > 30:
-            return []
-        if Descriptors.MolWt(mol) > 400:
-            return []
+        
         try:
             mutants = mutate_mol(
                 mol,

@@ -22,7 +22,6 @@ SRC_DIR = PROJECT_ROOT / "src"
 sys.path.append(str(PROJECT_ROOT))
 
 
-
 class GenericPredictor:
     """Generic predictor that works for any property model."""
     
@@ -131,23 +130,16 @@ class GenericPredictor:
 # Configuration: Use environment variable to switch between local and HF Hub
 USE_LOCAL_MODELS = os.getenv('USE_LOCAL_MODELS', 'false').lower() == 'true'
 
-# Hugging Face model repositories (UPDATE THESE WITH YOUR REPO IDS)
+# Hugging Face model repositories
 HF_MODEL_REPOS = {
-    'cn': "SalZa2004/Cetane_Number_Predictor",      # e.g., "john/cetane-predictor"
+    'cn': "SalZa2004/Cetane_Number_Predictor",
     'ysi': "SalZa2004/YSI_Predictor",
     'bp': "SalZa2004/Boiling_Point_Predictor",
     'density': "SalZa2004/Density_Predictor",
     'lhv': "SalZa2004/LHV_Predictor",
+    'dynamic_viscosity': "SalZa2004/Dynamic_Viscosity_Predictor",
 }
 
-# Local predictor paths (only used if USE_LOCAL_MODELS=true)
-LOCAL_PREDICTOR_PATHS = {
-    'cn': PROJECT_ROOT / "cn_predictor_model" / "cn_model",
-    'ysi': PROJECT_ROOT / "ysi_predictor_model" / "ysi_model",
-    'bp': PROJECT_ROOT / "bp_predictor_model" / "bp_model",
-    'density': PROJECT_ROOT / "density_predictor_model" / "density_model",
-    'lhv': PROJECT_ROOT / "lhv_predictor_model" / "lhv_model",
-}
 
 @dataclass
 class EvolutionConfig:
@@ -155,18 +147,22 @@ class EvolutionConfig:
     target_cn: float
     minimize_ysi: bool = True
     generations: int = 6
-    population_size: int = 100
+    population_size: int = 50
     mutations_per_parent: int = 5
-    survivor_fraction: float = 0.5  # New: configurable survivor ratio
+    survivor_fraction: float = 0.5  
     min_bp: float = 60
     max_bp: float = 250
-    min_lhv: float = 30
-    use_lhv_filter: bool = True
+    min_dynamic_viscosity: float = 0.0
+    max_dynamic_viscosity: float = 2.0
     min_density: float = 720
+    min_lhv: float = 30
     use_bp_filter: bool = True
     use_density_filter: bool = True
+    use_lhv_filter: bool = True
+    use_dynamic_viscosity_filter: bool = True
     batch_size: int = 50
-    max_offspring_attempts: int = 10  # New: multiplier for attempt limit
+    max_offspring_attempts: int = 10  
+
 
 @dataclass
 class Molecule:
@@ -178,6 +174,7 @@ class Molecule:
     ysi: Optional[float] = None
     density: Optional[float] = None
     lhv: Optional[float] = None
+    dynamic_viscosity: Optional[float] = None
     
     def dominates(self, other: 'Molecule') -> bool:
         """Check if this molecule Pareto-dominates another."""
@@ -203,14 +200,6 @@ class PropertyPredictor:
         
         # Helper function to create predictor
         def create_predictor(prop_name: str, display_name: str):
-            if USE_LOCAL_MODELS:
-                return GenericPredictor(
-                    repo_id="",  # Not used for local
-                    property_name=display_name,
-                    use_local=True,
-                    local_dir=LOCAL_PREDICTOR_PATHS[prop_name]
-                )
-            else:
                 return GenericPredictor(
                     repo_id=HF_MODEL_REPOS[prop_name],
                     property_name=display_name,
@@ -232,12 +221,16 @@ class PropertyPredictor:
         
         if config.use_lhv_filter:
             self.predictors['lhv'] = create_predictor('lhv', 'Lower Heating Value')
+
+        if config.use_dynamic_viscosity_filter:
+            self.predictors['dynamic_viscosity'] = create_predictor('dynamic_viscosity', 'Dynamic Viscosity')
         
         # Define validation rules
         self.validators = {
             'bp': lambda v: self.config.min_bp <= v <= self.config.max_bp,
             'density': lambda v: v > self.config.min_density,
             'lhv': lambda v: v > self.config.min_lhv,
+            'dynamic_viscosity': lambda v: self.config.min_dynamic_viscosity <= v <= self.config.max_dynamic_viscosity
         }
     
     def _safe_predict(self, predictions: List) -> List[Optional[float]]:
@@ -264,7 +257,7 @@ class PropertyPredictor:
         """Predict all properties for a batch of SMILES."""
         return {
             prop: self._predict_batch(prop, smiles_list)
-            for prop in ['cn', 'ysi', 'bp', 'density', 'lhv']  # Check all possible properties
+            for prop in ['cn', 'ysi', 'bp', 'density', 'lhv', 'dynamic_viscosity']  # ✅ FIXED: Added dynamic_viscosity
             if prop in self.predictors  # Only predict if predictor exists
         }
     
@@ -389,21 +382,22 @@ class MolecularEvolution:
             # Validate required properties
             if props['cn'] is None:
                 continue
-            if self.config.minimize_ysi and props['ysi'] is None:
+            if self.config.minimize_ysi and props.get('ysi') is None:
                 continue
             
-            # Validate filtered properties
-            if not all(self.predictor.is_valid(k, props[k]) for k in ['bp', 'density', 'lhv']):
+            # ✅ FIXED: Validate filtered properties including dynamic_viscosity
+            if not all(self.predictor.is_valid(k, props.get(k)) for k in ['bp', 'density', 'lhv', 'dynamic_viscosity']):
                 continue
             
             molecules.append(Molecule(
                 smiles=smiles,
                 cn=props['cn'],
                 cn_error=abs(props['cn'] - self.config.target_cn),
-                bp=props['bp'],
-                ysi=props['ysi'],
-                density=props['density'],
-                lhv=props['lhv']
+                bp=props.get('bp'),
+                ysi=props.get('ysi'),
+                density=props.get('density'),
+                lhv=props.get('lhv'),
+                dynamic_viscosity=props.get('dynamic_viscosity')
             ))
         
         return molecules
@@ -575,21 +569,43 @@ def save_results(final_df: pd.DataFrame, pareto_df: pd.DataFrame, minimize_ysi: 
 
 def display_results(final_df: pd.DataFrame, pareto_df: pd.DataFrame, minimize_ysi: bool):
     """Display results to console."""
-    cols = (["rank", "smiles", "cn", "cn_error", "ysi", "bp", "density", "lhv"] 
-            if minimize_ysi else ["rank", "smiles", "cn", "cn_error", "bp", "density", "lhv"])
+    # ✅ FIXED: Added dynamic_viscosity to display columns
+    cols = ["rank", "smiles", "cn", "cn_error"]
+    if minimize_ysi and "ysi" in final_df.columns:
+        cols.append("ysi")
+    if "bp" in final_df.columns:
+        cols.append("bp")
+    if "density" in final_df.columns:
+        cols.append("density")
+    if "lhv" in final_df.columns:
+        cols.append("lhv")
+    if "dynamic_viscosity" in final_df.columns:
+        cols.append("dynamic_viscosity")
     
     print("\n=== TOP 10 (sorted) ===")
     print(final_df.head(10)[cols].to_string(index=False))
     
     if minimize_ysi and not pareto_df.empty:
+        pareto_cols = ["rank", "smiles", "cn", "cn_error", "ysi"]
+        if "bp" in pareto_df.columns:
+            pareto_cols.append("bp")
+        if "density" in pareto_df.columns:
+            pareto_cols.append("density")
+        if "lhv" in pareto_df.columns:
+            pareto_cols.append("lhv")
+        if "dynamic_viscosity" in pareto_df.columns:
+            pareto_cols.append("dynamic_viscosity")
+            
         print("\n=== PARETO FRONT (ranked) ===")
-        print(pareto_df[["rank", "smiles", "cn", "cn_error", "ysi", "bp", "density", "lhv"]]
-              .head(20).to_string(index=False))
+        print(pareto_df[pareto_cols].head(20).to_string(index=False))
 
 
 def main():
     """Main execution function."""
     config = get_user_config()
+    
+    evolution = MolecularEvolution(config)
+    final_df, pareto_df = evolution.evolve()
     
     # Display and save results
     display_results(final_df, pareto_df, config.minimize_ysi)

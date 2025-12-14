@@ -37,6 +37,9 @@ DEFAULTS = {
     "min_density": 720.0,
     "use_lhv_filter": True,
     "min_lhv": 30.0,
+    "use_dynamic_viscosity_filter": True,  # ✅ ADDED
+    "min_dynamic_viscosity": 0.0,           # ✅ ADDED
+    "max_dynamic_viscosity": 2.0,           # ✅ ADDED
 }
 
 for k, v in DEFAULTS.items():
@@ -152,6 +155,7 @@ with st.container():
 
     # === Property constraints ===
     with st.expander("🔬 Property Constraints", expanded=False):
+        # Boiling Point
         use_bp_filter = st.checkbox(
             "Filter by Boiling Point",
             value=st.session_state.use_bp_filter,
@@ -176,6 +180,7 @@ with st.container():
             st.session_state.min_bp = min_bp
             st.session_state.max_bp = max_bp
 
+        # Density
         use_density_filter = st.checkbox(
             "Filter by Density",
             value=st.session_state.use_density_filter,
@@ -193,6 +198,7 @@ with st.container():
         if not use_density_filter:
             st.session_state.min_density = min_density
 
+        # LHV
         use_lhv_filter = st.checkbox(
             "Filter by Lower Heating Value",
             value=st.session_state.use_lhv_filter,
@@ -209,6 +215,32 @@ with st.container():
         )
         if not use_lhv_filter:
             st.session_state.min_lhv = min_lhv
+
+        # ✅ ADDED: Dynamic Viscosity Filter
+        use_dynamic_viscosity_filter = st.checkbox(
+            "Filter by Dynamic Viscosity",
+            value=st.session_state.use_dynamic_viscosity_filter,
+            key="use_dynamic_viscosity_filter",
+        )
+        if use_dynamic_viscosity_filter:
+            col1, col2 = st.columns(2)
+            with col1:
+                min_dynamic_viscosity = st.number_input(
+                    "Min Viscosity (mPa·s)",
+                    value=st.session_state.min_dynamic_viscosity,
+                    key="min_dynamic_viscosity",
+                )
+            with col2:
+                max_dynamic_viscosity = st.number_input(
+                    "Max Viscosity (mPa·s)",
+                    value=st.session_state.max_dynamic_viscosity,
+                    key="max_dynamic_viscosity",
+                )
+        else:
+            min_dynamic_viscosity = 0.0
+            max_dynamic_viscosity = 2.0
+            st.session_state.min_dynamic_viscosity = min_dynamic_viscosity
+            st.session_state.max_dynamic_viscosity = max_dynamic_viscosity
 
     # Run button
     st.divider()
@@ -248,6 +280,10 @@ if run_optimization:
         use_bp_filter=st.session_state.use_bp_filter,
         use_density_filter=st.session_state.use_density_filter,
         use_lhv_filter=st.session_state.use_lhv_filter,
+        # ✅ ADDED: Dynamic viscosity parameters
+        use_dynamic_viscosity_filter=st.session_state.use_dynamic_viscosity_filter,
+        min_dynamic_viscosity=st.session_state.min_dynamic_viscosity,
+        max_dynamic_viscosity=st.session_state.max_dynamic_viscosity,
     )
 
     # Progress tracking
@@ -343,7 +379,7 @@ if st.session_state.results is not None and not st.session_state.results.empty:
     with tab1:
         st.subheader("Best Fuel Candidates")
 
-        # Prepare display columns
+        # ✅ FIXED: Prepare display columns including dynamic_viscosity
         display_cols = ["rank", "smiles", "cn", "cn_error"]
         if "ysi" in final_df.columns:
             display_cols.append("ysi")
@@ -353,6 +389,8 @@ if st.session_state.results is not None and not st.session_state.results.empty:
             display_cols.append("density")
         if "lhv" in final_df.columns:
             display_cols.append("lhv")
+        if "dynamic_viscosity" in final_df.columns:
+            display_cols.append("dynamic_viscosity")
 
         # Display with formatting
         styled_df = (
@@ -383,6 +421,8 @@ if st.session_state.results is not None and not st.session_state.results.empty:
                 st.write(f"**Density:** {best['density']:.1f} kg/m³")
             if "lhv" in best:
                 st.write(f"**LHV:** {best['lhv']:.2f} MJ/kg")
+            if "dynamic_viscosity" in best:
+                st.write(f"**Viscosity:** {best['dynamic_viscosity']:.3f} mPa·s")
 
     with tab2:
         if config.minimize_ysi and pareto_df is not None and not pareto_df.empty:
@@ -391,6 +431,7 @@ if st.session_state.results is not None and not st.session_state.results.empty:
                 "These candidates represent the best trade-offs between CN accuracy and YSI."
             )
 
+            # ✅ FIXED: Add dynamic_viscosity to pareto display
             display_cols_pareto = ["rank", "smiles", "cn", "cn_error", "ysi"]
             if "bp" in pareto_df.columns:
                 display_cols_pareto.append("bp")
@@ -398,6 +439,8 @@ if st.session_state.results is not None and not st.session_state.results.empty:
                 display_cols_pareto.append("density")
             if "lhv" in pareto_df.columns:
                 display_cols_pareto.append("lhv")
+            if "dynamic_viscosity" in pareto_df.columns:
+                display_cols_pareto.append("dynamic_viscosity")
 
             styled_pareto = pareto_df[display_cols_pareto].style.background_gradient(
                 subset=["cn_error", "ysi"], cmap="RdYlGn_r"

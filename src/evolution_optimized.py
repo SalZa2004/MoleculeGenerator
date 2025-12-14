@@ -162,7 +162,6 @@ class EvolutionConfig:
     batch_size: int = 50
     max_offspring_attempts: int = 10  
 
-
 @dataclass
 class Molecule:
     """Represents a molecule with its properties."""
@@ -190,7 +189,7 @@ class Molecule:
 
 class PropertyPredictor:
     """Handles batch prediction for all molecular properties."""
-    
+        
     def __init__(self, config: EvolutionConfig):
         self.config = config
         
@@ -231,6 +230,14 @@ class PropertyPredictor:
             'lhv': lambda v: v > self.config.min_lhv,
             'dynamic_viscosity': lambda v: self.config.min_dynamic_viscosity < v <= self.config.max_dynamic_viscosity
         }
+        
+        # Define validation rules
+        self.validators = {
+            'bp': lambda v: self.config.min_bp <= v <= self.config.max_bp,
+            'density': lambda v: v > self.config.min_density,
+            'lhv': lambda v: v > self.config.min_lhv,
+            'dynamic_viscosity': lambda v:  self.config.min_dynamic_viscosity < v <= self.config.max_dynamic_viscosity
+        }
     
     def _safe_predict(self, predictions: List) -> List[Optional[float]]:
         """Safely convert predictions, handling None/NaN/inf values."""
@@ -256,7 +263,7 @@ class PropertyPredictor:
         """Predict all properties for a batch of SMILES."""
         return {
             prop: self._predict_batch(prop, smiles_list)
-            for prop in ['cn', 'ysi', 'bp', 'density', 'lhv', 'dynamic_viscosity']
+            for prop in ['cn', 'ysi', 'bp', 'density', 'lhv', 'dynamic_viscosity']  # Check all possible properties
             if prop in self.predictors  # Only predict if predictor exists
         }
     
@@ -331,8 +338,8 @@ class Population:
 
 class MolecularEvolution:
     """Main evolutionary algorithm coordinator."""
-    BASE_ROOT = Path(__file__).resolve().parent
-    REP_DB_PATH = BASE_ROOT / "diesel_fragments.db"
+    
+    REP_DB_PATH = PROJECT_ROOT / "frag_db" / "diesel_fragments.db"
     
     def __init__(self, config: EvolutionConfig):
         self.config = config
@@ -341,23 +348,15 @@ class MolecularEvolution:
     
     def _mutate_molecule(self, mol: Chem.Mol) -> List[str]:
         """Generate mutations for a molecule using CREM."""
-        if mol is None:
-            return []
-        # Early cheap filters
-        
         try:
-            mutants = mutate_mol(
+            mutants = list(mutate_mol(
                 mol,
                 db_name=str(self.REP_DB_PATH),
                 max_size=2,
                 return_mol=False
-            )
-            return [
-                m for m in mutants
-                if m and m not in self.population.seen_smiles
-            ]
-        except Exception as e:
-            print(f"CREM mutation failed: {e}")
+            ))
+            return [m for m in mutants if m and m not in self.population.seen_smiles]
+        except Exception:
             return []
     
     def _create_molecules(self, smiles_list: List[str]) -> List[Molecule]:
@@ -374,24 +373,24 @@ class MolecularEvolution:
             props = {k: v[i] for k, v in predictions.items()}
             
             # Validate required properties
-            if props.get('cn') is None:
+            if props['cn'] is None:
                 continue
-            if self.config.minimize_ysi and props.get('ysi') is None:
+            if self.config.minimize_ysi and props['ysi'] is None:
                 continue
             
             # Validate filtered properties
-            if not all(self.predictor.is_valid(k, props.get(k)) for k in ['bp', 'density', 'lhv', 'dynamic_viscosity']):
+            if not all(self.predictor.is_valid(k, props[k]) for k in ['bp', 'density', 'lhv', 'dynamic_viscosity']):
                 continue
             
             molecules.append(Molecule(
                 smiles=smiles,
                 cn=props['cn'],
                 cn_error=abs(props['cn'] - self.config.target_cn),
-                bp=props.get('bp'),
-                ysi=props.get('ysi'),
-                density=props.get('density'),
-                lhv=props.get('lhv'),
-                dynamic_viscosity=props.get('dynamic_viscosity')
+                bp=props['bp'],
+                ysi=props['ysi'],
+                density=props['density'],
+                lhv=props['lhv'],
+                dynamic_viscosity=props['dynamic_viscosity']
             ))
         
         return molecules
@@ -436,6 +435,7 @@ class MolecularEvolution:
                          f"Pareto size: {len(front)}")
         
         print(print_msg)
+       
     
     def _generate_offspring(self, survivors: List[Molecule]) -> List[Molecule]:
         """Generate offspring from survivors."""
@@ -560,42 +560,21 @@ def save_results(final_df: pd.DataFrame, pareto_df: pd.DataFrame, minimize_ysi: 
 
 def display_results(final_df: pd.DataFrame, pareto_df: pd.DataFrame, minimize_ysi: bool):
     """Display results to console."""
-    cols = ["rank", "smiles", "cn", "cn_error"]
-    if minimize_ysi and "ysi" in final_df.columns:
-        cols.append("ysi")
-    if "bp" in final_df.columns:
-        cols.append("bp")
-    if "density" in final_df.columns:
-        cols.append("density")
-    if "lhv" in final_df.columns:
-        cols.append("lhv")
-    if "dynamic_viscosity" in final_df.columns:
-        cols.append("dynamic_viscosity")
+    cols = (["rank", "smiles", "cn", "cn_error", "ysi", "bp", "density", "lhv", "dynamic_viscosity"])
     
     print("\n=== TOP 10 (sorted) ===")
     print(final_df.head(10)[cols].to_string(index=False))
     
     if minimize_ysi and not pareto_df.empty:
-        pareto_cols = ["rank", "smiles", "cn", "cn_error", "ysi"]
-        if "bp" in pareto_df.columns:
-            pareto_cols.append("bp")
-        if "density" in pareto_df.columns:
-            pareto_cols.append("density")
-        if "lhv" in pareto_df.columns:
-            pareto_cols.append("lhv")
-        if "dynamic_viscosity" in pareto_df.columns:
-            pareto_cols.append("dynamic_viscosity")
-            
         print("\n=== PARETO FRONT (ranked) ===")
-        print(pareto_df[pareto_cols].head(20).to_string(index=False))
+        print(pareto_df[["rank", "smiles", "cn", "cn_error", "ysi", "bp", "density", "lhv", "dynamic_viscosity"]]
+              .head(20).to_string(index=False))
 
 
 def main():
     """Main execution function."""
     config = get_user_config()
-    
-    evolution = MolecularEvolution(config)
-    final_df, pareto_df = evolution.evolve()
+  
     
     # Display and save results
     display_results(final_df, pareto_df, config.minimize_ysi)

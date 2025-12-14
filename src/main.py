@@ -53,14 +53,14 @@ class GenericPredictor:
     def __init__(self, model_dir: Path, property_name: str):
         self.property_name = property_name
 
-        artifact_dir = model_dir / "artifacts"
-        model_path = artifact_dir / "model.joblib"
-        selector_path = artifact_dir / "selector.joblib"
+        
+        model_path =  model_dir / "model.joblib"
+        selector_path = model_dir / "selector.joblib"
 
         if not model_path.exists():
-            raise FileNotFoundError(f"Missing model.joblib in {artifact_dir}")
+            raise FileNotFoundError(f"Missing model.joblib in {model_dir}")
         if not selector_path.exists():
-            raise FileNotFoundError(f"Missing selector.joblib in {artifact_dir}")
+            raise FileNotFoundError(f"Missing selector.joblib in {model_dir}")
 
         self.model = joblib.load(model_path)
         self.selector = FeatureSelector.load(selector_path)

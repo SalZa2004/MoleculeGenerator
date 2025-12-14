@@ -14,6 +14,8 @@ from joblib import Parallel, delayed
 from tqdm import tqdm
 from huggingface_hub import snapshot_download
 
+
+
 HF_MODEL_REPOS = {
     "cn": "SalZa2004/Cetane_Number_Predictor",
     "ysi": "SalZa2004/YSI_Predictor",
@@ -41,6 +43,9 @@ def get_hf_model_dir(repo_id: str) -> Path:
 PROJECT_ROOT = Path.cwd()
 SRC_DIR = PROJECT_ROOT / "src"
 sys.path.append(str(PROJECT_ROOT))
+
+INITIAL_PRED_CACHE = PROJECT_ROOT / "cache" / "initial_predictions.parquet"
+
 
 from shared_features import FeatureSelector, featurize_df
 from data_prep import df
@@ -359,7 +364,7 @@ class Population:
 class MolecularEvolution:
     """Main evolutionary algorithm coordinator with optimized performance."""
     
-    REP_DB_PATH = PROJECT_ROOT / "frag_db" / "diesel_fragments.db"
+    REP_DB_PATH = "diesel_fragments.db"
     
     def __init__(self, config: EvolutionConfig):
         self.config = config
@@ -431,10 +436,69 @@ class MolecularEvolution:
         return molecules
     
     def initialize_population(self, initial_smiles: List[str]) -> int:
-        """Initialize the population from initial SMILES."""
-        print("Predicting properties for initial population...")
-        molecules = self._create_molecules(initial_smiles)
+   
+        cache_path = INITIAL_PRED_CACHE
+        cache_path.parent.mkdir(exist_ok=True)
+
+        if cache_path.exists():
+            print("✓ Loading cached initial predictions")
+            df_pred = pd.read_parquet(cache_path)
+        else:
+            print("Predicting properties for initial population (cached)...")
+            predictions = self.predictor.predict_all_properties(initial_smiles)
+
+            df_pred = pd.DataFrame({
+                "smiles": initial_smiles,
+                **predictions
+            })
+
+            df_pred.to_parquet(cache_path)
+
+        # --- Apply constraints & build Molecules ---
+        molecules = []
+
+        for _, row in df_pred.iterrows():
+            if row["cn"] is None:
+                continue
+
+            if self.config.minimize_ysi and pd.isna(row.get("ysi")):
+                continue
+
+            if self.config.use_bp_filter:
+                if not (self.config.min_bp <= row["bp"] <= self.config.max_bp):
+                    continue
+
+            if self.config.use_density_filter:
+                if row["density"] <= self.config.min_density:
+                    continue
+
+            if self.config.use_lhv_filter:
+                if row["lhv"] <= self.config.min_lhv:
+                    continue
+
+            if self.config.use_dynamic_viscosity_filter:
+                if not (
+                    self.config.min_dynamic_viscosity
+                    < row["dynamic_viscosity"]
+                    <= self.config.max_dynamic_viscosity
+                ):
+                    continue
+
+            molecules.append(
+                Molecule(
+                    smiles=row["smiles"],
+                    cn=row["cn"],
+                    cn_error=abs(row["cn"] - self.config.target_cn),
+                    bp=row["bp"],
+                    ysi=row.get("ysi"),
+                    density=row["density"],
+                    lhv=row["lhv"],
+                    dynamic_viscosity=row["dynamic_viscosity"]
+                )
+            )
+
         return self.population.add_molecules(molecules)
+
     
     def _log_generation_stats(self, generation: int):
         """Log statistics for the current generation."""

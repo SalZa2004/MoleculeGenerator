@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 import plotly.express as px
 from typing import List, Tuple
 import sys
-
+from shared_features import featurize_df, FeatureSelector
 # Import the evolution module
 from evolution_optimized import (
     MolecularEvolution, 

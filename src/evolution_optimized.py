@@ -14,7 +14,7 @@ from joblib import Parallel, delayed
 from huggingface_hub import hf_hub_download
 from shared_features import featurize_df, FeatureSelector
 import tempfile
-
+from data_prep import load_data
 
 # === Hugging Face Model Repository IDs ===
 MODEL_REPOS = {
@@ -93,7 +93,7 @@ def load_initial_database():
     ]
     return pd.DataFrame({"SMILES": sample_smiles})
 
-df = load_initial_database()
+df = load_data()
 
 
 class GenericPredictor:

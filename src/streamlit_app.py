@@ -9,7 +9,7 @@ from typing import List, Tuple
 import sys
 
 # Import the evolution module
-from molecular_evolution import (
+from evolution_optimized import (
     MolecularEvolution, 
     EvolutionConfig, 
     PropertyPredictor,

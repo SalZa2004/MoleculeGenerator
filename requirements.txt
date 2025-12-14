@@ -12,3 +12,5 @@ tqdm==4.66.1
 matplotlib==3.8.0
 huggingface_hub
 wandb
+pyarrow
+fastparquet

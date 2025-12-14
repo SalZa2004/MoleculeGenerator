@@ -608,7 +608,9 @@ class MolecularEvolution:
     def evolve(self) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """Run the evolutionary algorithm."""
         # Initialize
-        init_count = self.initialize_population(df["SMILES"].tolist())
+        init_smiles = df["SMILES"].sample(200, random_state=42).tolist()
+        init_count = self.initialize_population(init_smiles)
+
         if init_count == 0:
             print("❌ No valid initial molecules")
             return pd.DataFrame(), pd.DataFrame()

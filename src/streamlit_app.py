@@ -2,7 +2,7 @@ import streamlit as st
 from pathlib import Path
 import pandas as pd
 import os
-
+from shared_features import FeatureSelector, featurize_df
 # -----------------------------
 # OPTIONAL: Disable wandb on HF
 # -----------------------------

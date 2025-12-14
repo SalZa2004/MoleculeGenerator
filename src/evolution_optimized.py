@@ -498,22 +498,34 @@ class MolecularEvolution:
             self.population = new_pop
     
     def _generate_results(self) -> Tuple[pd.DataFrame, pd.DataFrame]:
-        """Generate final results DataFrames."""
+    """Generate final results DataFrames."""
         final_df = self.population.to_dataframe()
-        
+    
         if self.config.minimize_ysi:
+            # Apply the SAME constraints to final_df
+            final_df = final_df[
+                (final_df["cn_error"] < 5) &
+                (final_df["ysi"] < 50)
+            ].sort_values(["cn_error", "ysi"], ascending=True)
+    
+            final_df.insert(0, "rank", range(1, len(final_df) + 1))
+    
+            # Pareto front from already-filtered population
             pareto_mols = self.population.pareto_front()
             pareto_df = pd.DataFrame([m.to_dict() for m in pareto_mols])
-            
+    
             if not pareto_df.empty:
                 pareto_df = pareto_df[
-                    (pareto_df['cn_error'] < 5) & (pareto_df['ysi'] < 50)
+                    (pareto_df["cn_error"] < 5) &
+                    (pareto_df["ysi"] < 50)
                 ].sort_values(["cn_error", "ysi"], ascending=True)
-                pareto_df.insert(0, 'rank', range(1, len(pareto_df) + 1))
+    
+                pareto_df.insert(0, "rank", range(1, len(pareto_df) + 1))
         else:
             pareto_df = pd.DataFrame()
-        
+    
         return final_df, pareto_df
+
     
     def evolve(self) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """Run the evolutionary algorithm."""

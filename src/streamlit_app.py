@@ -83,8 +83,9 @@ with st.container():
         minimize_ysi = st.checkbox(
             "Minimize Yield Sooting Index (YSI)",
             value=True,
-            help="Optimize for lower soot emissions"
+            key="minimize_ysi"
         )
+
 
     # === Algorithm controls ===
     with col_adv:
@@ -94,7 +95,8 @@ with st.container():
             "Generations",
             min_value=3,
             max_value=20,
-            value=5
+            value=5,
+            key="generations"
         )
 
         population_size = st.slider(
@@ -102,14 +104,16 @@ with st.container():
             min_value=50,
             max_value=300,
             value=100,
-            step=50
+            step=50,
+            key="population_size"
         )
 
         mutations_per_parent = st.slider(
             "Mutations per Parent",
             min_value=3,
             max_value=10,
-            value=5
+            value=5,
+            key="mutations_per_parent"
         )
 
     
@@ -118,21 +122,21 @@ with st.container():
         if use_bp_filter:
             col1, col2 = st.columns(2)
             with col1:
-                min_bp = st.number_input("Min BP (°C)", value=60.0)
+                min_bp = st.number_input("Min BP (°C)", value=60.0, key="min_bp")
             with col2:
-                max_bp = st.number_input("Max BP (°C)", value=250.0)
+                max_bp = st.number_input("Max BP (°C)", value=250.0, key="max_bp")
         else:
             min_bp, max_bp = 60.0, 250.0
     
-        use_density_filter = st.checkbox("Filter by Density", value=True)
+        use_density_filter = st.checkbox("Filter by Density", value=True, key="use_density_filter")
         min_density = (
-            st.number_input("Min Density (kg/m³)", value=720.0)
+            st.number_input("Min Density (kg/m³)", value=720.0, key="min_density")
             if use_density_filter else 720.0
         )
     
-        use_lhv_filter = st.checkbox("Filter by Lower Heating Value", value=True)
+        use_lhv_filter = st.checkbox("Filter by Lower Heating Value", value=True, key="use_lhv_filter")
         min_lhv = (
-            st.number_input("Min LHV (MJ/kg)", value=30.0)
+            st.number_input("Min LHV (MJ/kg)", value=30.0, key="min_lhv")
             if use_lhv_filter else 30.0
         )
 
@@ -170,19 +174,20 @@ if 'results' not in st.session_state:
 if run_optimization:
     # Create config
     config = EvolutionConfig(
-        target_cn=target_cn,
-        minimize_ysi=minimize_ysi,
-        generations=generations,
-        population_size=population_size,
-        mutations_per_parent=mutations_per_parent,
-        min_bp=min_bp,
-        max_bp=max_bp,
-        min_density=min_density,
-        min_lhv=min_lhv,
-        use_bp_filter=use_bp_filter,
-        use_density_filter=use_density_filter,
-        use_lhv_filter=use_lhv_filter,
+        target_cn=st.session_state.target_cn,
+        minimize_ysi=st.session_state.minimize_ysi,
+        generations=st.session_state.generations,
+        population_size=st.session_state.population_size,
+        mutations_per_parent=st.session_state.mutations_per_parent,
+        min_bp=st.session_state.min_bp,
+        max_bp=st.session_state.max_bp,
+        min_density=st.session_state.min_density,
+        min_lhv=st.session_state.min_lhv,
+        use_bp_filter=st.session_state.use_bp_filter,
+        use_density_filter=st.session_state.use_density_filter,
+        use_lhv_filter=st.session_state.use_lhv_filter,
     )
+
     
     # Progress tracking
     progress_bar = st.progress(0)
@@ -259,7 +264,7 @@ if st.session_state.results is not None and not st.session_state.results.empty:
     st.divider()
     
     # Tabs for different views
-    tab1, tab2, tab3, tab4 = st.tabs(["🏆 Top Candidates", "📊 Visualizations", "🎯 Pareto Front", "📥 Download"])
+    tab1, tab2, tab3 = st.tabs(["🏆 Top Candidates", "🎯 Pareto Front", "📥 Download"])
     
     with tab1:
         st.subheader("Top 20 Fuel Candidates")
@@ -306,72 +311,6 @@ if st.session_state.results is not None and not st.session_state.results.empty:
                 st.write(f"**LHV:** {best['lhv']:.2f} MJ/kg")
     
     with tab2:
-        st.subheader("Property Distributions")
-        
-        # CN Error distribution
-        fig1 = px.histogram(
-            final_df, 
-            x='cn_error',
-            nbins=30,
-            title='Cetane Number Error Distribution',
-            labels={'cn_error': 'CN Error'},
-            color_discrete_sequence=['#1f77b4']
-        )
-        fig1.add_vline(x=target_cn, line_dash="dash", line_color="red", 
-                      annotation_text="Target")
-        st.plotly_chart(fig1, use_container_width=True)
-        
-        # Multi-property scatter
-        if config.minimize_ysi and 'ysi' in final_df.columns:
-            fig2 = px.scatter(
-                final_df,
-                x='cn_error',
-                y='ysi',
-                color='rank',
-                size='density' if 'density' in final_df.columns else None,
-                hover_data=['smiles', 'cn', 'bp'] if 'bp' in final_df.columns else ['smiles', 'cn'],
-                title='CN Error vs YSI Trade-off',
-                labels={'cn_error': 'CN Error', 'ysi': 'Yield Sooting Index'},
-                color_continuous_scale='Viridis'
-            )
-            st.plotly_chart(fig2, use_container_width=True)
-        
-        # Property comparison radar
-        if len(final_df) > 0:
-            top_5 = final_df.head(5)
-            
-            properties = []
-            if 'cn' in top_5.columns:
-                properties.append('cn')
-            if 'ysi' in top_5.columns:
-                properties.append('ysi')
-            if 'bp' in top_5.columns:
-                properties.append('bp')
-            if 'density' in top_5.columns:
-                properties.append('density')
-            if 'lhv' in top_5.columns:
-                properties.append('lhv')
-            
-            if len(properties) >= 3:
-                fig3 = go.Figure()
-                
-                for idx, row in top_5.iterrows():
-                    values = [row[prop] for prop in properties]
-                    fig3.add_trace(go.Scatterpolar(
-                        r=values,
-                        theta=properties,
-                        fill='toself',
-                        name=f"Rank {row['rank']}"
-                    ))
-                
-                fig3.update_layout(
-                    polar=dict(radialaxis=dict(visible=True)),
-                    title="Top 5 Candidates - Property Comparison",
-                    showlegend=True
-                )
-                st.plotly_chart(fig3, use_container_width=True)
-    
-    with tab3:
         if config.minimize_ysi and not pareto_df.empty:
             st.subheader("🎯 Pareto-Optimal Solutions")
             st.write("These candidates represent the best trade-offs between CN accuracy and YSI.")
@@ -407,7 +346,7 @@ if st.session_state.results is not None and not st.session_state.results.empty:
         else:
             st.info("Pareto front analysis is only available when minimizing YSI.")
     
-    with tab4:
+    with tab3:
         st.subheader("📥 Download Results")
         
         col1, col2 = st.columns(2)

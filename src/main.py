@@ -252,12 +252,28 @@ class PropertyPredictor:
             return [None] * len(smiles_list)
     
     def predict_all_properties(self, smiles_list: List[str]) -> Dict[str, List[Optional[float]]]:
-        """Predict all properties for a batch of SMILES."""
-        return {
-            prop: self._predict_batch(prop, smiles_list)
-            for prop in ['cn', 'ysi', 'bp', 'density', 'lhv', 'dynamic_viscosity']
-            if prop in self.predictors
-        }
+
+        if not smiles_list:
+            return {}
+
+        # --- ONE featurization ---
+        X_full = featurize_df(smiles_list, return_df=False)
+        if X_full is None:
+            return {}
+
+        results = {}
+
+        for prop, predictor in self.predictors.items():
+            try:
+                X_sel = predictor.selector.transform(X_full)
+                preds = predictor.model.predict(X_sel)
+                results[prop] = self._safe_predict(preds)
+            except Exception as e:
+                print(f"⚠️ {prop} prediction failed: {e}")
+                results[prop] = [None] * len(smiles_list)
+
+        return results
+
 
 
 class Population:

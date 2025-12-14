@@ -21,6 +21,26 @@ from evolution_optimized import (
     MolecularEvolution,
     df  # Your initial SMILES dataset
 )
+# --- Initialize session state defaults ---
+DEFAULTS = {
+    "target_cn": 50.0,
+    "minimize_ysi": True,
+    "generations": 5,
+    "population_size": 100,
+    "mutations_per_parent": 5,
+    "use_bp_filter": True,
+    "min_bp": 60.0,
+    "max_bp": 250.0,
+    "use_density_filter": True,
+    "min_density": 720.0,
+    "use_lhv_filter": True,
+    "min_lhv": 30.0,
+}
+
+for k, v in DEFAULTS.items():
+    if k not in st.session_state:
+        st.session_state[k] = v
+
 
 # Page config
 st.set_page_config(

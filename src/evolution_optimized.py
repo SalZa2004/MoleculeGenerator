@@ -500,30 +500,30 @@ class MolecularEvolution:
     def _generate_results(self) -> Tuple[pd.DataFrame, pd.DataFrame]:
         final_df = self.population.to_dataframe()
     
-        if self.config.minimize_ysi:
-            # Apply the SAME constraints to final_df
+        if self.config.minimize_ysi and "ysi" in final_df.columns:
             final_df = final_df[
                 (final_df["cn_error"] < 5) &
                 (final_df["ysi"] < 50)
             ].sort_values(["cn_error", "ysi"], ascending=True)
     
-            final_df.insert(0, "rank", range(1, len(final_df) + 1))
+            # overwrite rank safely
+            final_df["rank"] = range(1, len(final_df) + 1)
     
-            # Pareto front from already-filtered population
             pareto_mols = self.population.pareto_front()
             pareto_df = pd.DataFrame([m.to_dict() for m in pareto_mols])
     
-            if not pareto_df.empty:
+            if not pareto_df.empty and "ysi" in pareto_df.columns:
                 pareto_df = pareto_df[
                     (pareto_df["cn_error"] < 5) &
                     (pareto_df["ysi"] < 50)
                 ].sort_values(["cn_error", "ysi"], ascending=True)
     
-                pareto_df.insert(0, "rank", range(1, len(pareto_df) + 1))
+                pareto_df["rank"] = range(1, len(pareto_df) + 1)
         else:
             pareto_df = pd.DataFrame()
     
         return final_df, pareto_df
+
 
     
     def evolve(self) -> Tuple[pd.DataFrame, pd.DataFrame]:

@@ -4,17 +4,14 @@ import pandas as pd
 from sklearn.model_selection import train_test_split
 import os
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "database_main.db")
+PROJECT_ROOT = os.path.dirname(os.path.dirname(__file__))   # goes from src/ → project root
+DB_PATH = os.path.join(PROJECT_ROOT, "database_main.db")
 
 TARGET_CN = "cn"      # Cetane number
 N_FOLDS = 5
 TOP_K = 5
 print("Connecting to SQLite database...")
-conn = sqlite3.connect(DB_PATH)
-cursor = conn.cursor()
-cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
-print(cursor.fetchall())
+conn = sqlite3.connect("database_main.db")
 
 query = """
 SELECT 

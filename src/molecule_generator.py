@@ -1,7 +1,7 @@
 import os
 import sys
 from pathlib import Path
-from dataclasses import dataclass, asdict, field
+from dataclasses import dataclass, asdict
 from typing import List, Dict, Optional, Tuple, Callable
 import joblib
 import numpy as np
@@ -10,67 +10,46 @@ import random
 from rdkit import Chem
 from crem.crem import mutate_mol
 from sklearn.base import BaseEstimator, RegressorMixin
-from joblib import Parallel, delayed
-from tqdm import tqdm
 from huggingface_hub import snapshot_download
-
-
-
-HF_MODEL_REPOS = {
-    "cn": "SalZa2004/Cetane_Number_Predictor",
-    "ysi": "SalZa2004/YSI_Predictor",
-    "density": "SalZa2004/Density_Predictor",
-    "lhv": "SalZa2004/LHV_Predictor",
-    "dynamic_viscosity": "SalZa2004/Dynamic_Viscosity_Predictor",
-    "bp": "SalZa2004/Boiling_Point_Predictor",
-}
-
-def get_hf_model_dir(repo_id: str) -> Path:
-    """
-    Download a Hugging Face model repo and return local path.
-    Uses HF cache automatically.
-    """
-    local_dir = snapshot_download(
-        repo_id=repo_id,
-        repo_type="model",
-        local_dir=None,          # use HF cache
-        local_dir_use_symlinks=True
-    )
-    return Path(local_dir)
-
+os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 
 # === Project Setup ===
 PROJECT_ROOT = Path.cwd()
 SRC_DIR = PROJECT_ROOT / "src"
 sys.path.append(str(PROJECT_ROOT))
 
-INITIAL_PRED_CACHE = PROJECT_ROOT / "cache" / "initial_predictions.parquet"
-
-
 from shared_features import FeatureSelector, featurize_df
 from data_prep import df
 
-
 class GenericPredictor:
     """Generic predictor that works for any property model."""
-
+    
     def __init__(self, model_dir: Path, property_name: str):
-        self.property_name = property_name
-
+        """
+        Initialize predictor from a model directory.
         
-        model_path =  model_dir / "model.joblib"
+        Args:
+            model_dir: Path to the model directory containing artifacts/
+            property_name: Name of the property (for display purposes)
+        """
+        print(f"Loading {property_name} Predictor...")
+        
+        
+        model_path = model_dir / "model.joblib"
         selector_path = model_dir / "selector.joblib"
-
-        if not model_path.exists():
-            raise FileNotFoundError(f"Missing model.joblib in {model_dir}")
-        if not selector_path.exists():
-            raise FileNotFoundError(f"Missing selector.joblib in {model_dir}")
-
+        
+        # Debug info
+        print(f">>> MODEL PATH: {model_path}")
+        print(f">>> SELECTOR PATH: {selector_path}")
+        print(f">>> MODEL EXISTS: {model_path.exists()}")
+        print(f">>> SELECTOR EXISTS: {selector_path.exists()}")
+        
+        # Load artifacts
         self.model = joblib.load(model_path)
         self.selector = FeatureSelector.load(selector_path)
-
-        print(f"✓ Loaded {property_name} predictor")
-
+        self.property_name = property_name
+        
+        print(f"✓ {property_name} Predictor ready!\n")
     
     def predict(self, smiles_list):
         """Inference on a list of SMILES strings."""
@@ -116,6 +95,27 @@ class GenericPredictor:
         return all_results
 
 
+# Predictor paths relative to project root
+# === Hugging Face Predictor Paths ===
+HF_MODELS = {
+    "cn": "SalZa2004/Cetane_Number_Predictor",
+    "ysi": "SalZa2004/YSI_Predictor",
+    "bp": "SalZa2004/Boiling_Point_Predictor",
+    "density": "SalZa2004/Density_Predictor",
+    "lhv": "SalZa2004/LHV_Predictor",
+    "dynamic_viscosity": "SalZa2004/Dynamic_Viscosity_Predictor",
+}
+
+PREDICTOR_PATHS = {
+    key: Path(
+        snapshot_download(
+            repo_id=repo,
+            repo_type="model"
+        )
+    )
+    for key, repo in HF_MODELS.items()
+}
+
 
 @dataclass
 class EvolutionConfig:
@@ -123,7 +123,7 @@ class EvolutionConfig:
     target_cn: float
     minimize_ysi: bool = True
     generations: int = 6
-    population_size: int = 50
+    population_size: int = 100
     mutations_per_parent: int = 5
     survivor_fraction: float = 0.5  
     min_bp: float = 60
@@ -136,20 +136,8 @@ class EvolutionConfig:
     use_density_filter: bool = True
     use_lhv_filter: bool = True
     use_dynamic_viscosity_filter: bool = True
-    batch_size: int = 200  # Increased default for better throughput
-    max_offspring_attempts: int = 10
-    n_jobs: int = -1  # Number of parallel jobs for mutation (-1 = all cores)
-    
-    def __post_init__(self):
-        """Validate configuration parameters."""
-        if self.target_cn < 0:
-            raise ValueError("target_cn must be positive")
-        if not 0 < self.survivor_fraction < 1:
-            raise ValueError("survivor_fraction must be between 0 and 1")
-        if self.min_bp >= self.max_bp:
-            raise ValueError("min_bp must be less than max_bp")
-        if self.population_size < 2:
-            raise ValueError("population_size must be at least 2")
+    batch_size: int = 50
+    max_offspring_attempts: int = 10  
 
 @dataclass
 class Molecule:
@@ -162,13 +150,6 @@ class Molecule:
     density: Optional[float] = None
     lhv: Optional[float] = None
     dynamic_viscosity: Optional[float] = None
-    _mol_cache: Optional[Chem.Mol] = field(default=None, repr=False, compare=False)
-    
-    def get_mol(self) -> Optional[Chem.Mol]:
-        """Get cached RDKit Mol object to avoid repeated conversions."""
-        if self._mol_cache is None:
-            self._mol_cache = Chem.MolFromSmiles(self.smiles)
-        return self._mol_cache
     
     def dominates(self, other: 'Molecule') -> bool:
         """Check if this molecule Pareto-dominates another."""
@@ -180,61 +161,62 @@ class Molecule:
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for DataFrame creation."""
-        return {k: v for k, v in asdict(self).items() 
-                if v is not None and k != '_mol_cache'}
+        return {k: v for k, v in asdict(self).items() if v is not None}
 
 
 class PropertyPredictor:
-    """Handles batch prediction for all molecular properties with caching."""
-
+    """Handles batch prediction for all molecular properties."""
+    
     def __init__(self, config: EvolutionConfig):
         self.config = config
+        
+        # Initialize only the predictors we need
         self.predictors = {}
-        self.prediction_cache = {}
-
-        # --- Always load CN ---
-        cn_dir = get_hf_model_dir(HF_MODEL_REPOS["cn"])
-        self.predictors["cn"] = GenericPredictor(
-            cn_dir,
-            "Cetane Number"
+        
+        # Always need CN predictor
+        self.predictors['cn'] = GenericPredictor(
+            PREDICTOR_PATHS['cn'], 
+            'Cetane Number'
         )
-
-        # --- Optional predictors ---
+        
+        # Conditional predictors
         if config.minimize_ysi:
-            ysi_dir = get_hf_model_dir(HF_MODEL_REPOS["ysi"])
-            self.predictors["ysi"] = GenericPredictor(
-                ysi_dir,
-                "YSI"
+            self.predictors['ysi'] = GenericPredictor(
+                PREDICTOR_PATHS['ysi'], 
+                'YSI'
             )
-
+        
         if config.use_bp_filter:
-            bp_dir = get_hf_model_dir(HF_MODEL_REPOS["bp"])
-            self.predictors["bp"] = GenericPredictor(
-                bp_dir,
-                "Boiling Point"
+            self.predictors['bp'] = GenericPredictor(
+                PREDICTOR_PATHS['bp'], 
+                'Boiling Point'
             )
-
+        
         if config.use_density_filter:
-            density_dir = get_hf_model_dir(HF_MODEL_REPOS["density"])
-            self.predictors["density"] = GenericPredictor(
-                density_dir,
-                "Density"
+            self.predictors['density'] = GenericPredictor(
+                PREDICTOR_PATHS['density'], 
+                'Density'
             )
-
+        
         if config.use_lhv_filter:
-            lhv_dir = get_hf_model_dir(HF_MODEL_REPOS["lhv"])
-            self.predictors["lhv"] = GenericPredictor(
-                lhv_dir,
-                "Lower Heating Value"
+            self.predictors['lhv'] = GenericPredictor(
+                PREDICTOR_PATHS['lhv'], 
+                'Lower Heating Value'
             )
-
+        
         if config.use_dynamic_viscosity_filter:
-            dv_dir = get_hf_model_dir(HF_MODEL_REPOS["dynamic_viscosity"])
-            self.predictors["dynamic_viscosity"] = GenericPredictor(
-                dv_dir,
-                "Dynamic Viscosity"
+            self.predictors['dynamic_viscosity'] = GenericPredictor(
+                PREDICTOR_PATHS['dynamic_viscosity'], 
+                'Dynamic Viscosity'
             )
-
+        
+        # Define validation rules
+        self.validators = {
+            'bp': lambda v: self.config.min_bp <= v <= self.config.max_bp,
+            'density': lambda v: v > self.config.min_density,
+            'lhv': lambda v: v > self.config.min_lhv,
+            'dynamic_viscosity': lambda v:  self.config.min_dynamic_viscosity < v <= self.config.max_dynamic_viscosity
+        }
     
     def _safe_predict(self, predictions: List) -> List[Optional[float]]:
         """Safely convert predictions, handling None/NaN/inf values."""
@@ -253,32 +235,23 @@ class PropertyPredictor:
             predictions = predictor.predict(smiles_list)
             return self._safe_predict(predictions)
         except Exception as e:
-            print(f"⚠️  Warning: {property_name.upper()} prediction failed: {e}")
+            print(f"Warning: Batch {property_name.upper()} prediction failed: {e}")
             return [None] * len(smiles_list)
     
     def predict_all_properties(self, smiles_list: List[str]) -> Dict[str, List[Optional[float]]]:
-
-        if not smiles_list:
-            return {}
-
-        # --- ONE featurization ---
-        X_full = featurize_df(smiles_list, return_df=False)
-        if X_full is None:
-            return {}
-
-        results = {}
-
-        for prop, predictor in self.predictors.items():
-            try:
-                X_sel = predictor.selector.transform(X_full)
-                preds = predictor.model.predict(X_sel)
-                results[prop] = self._safe_predict(preds)
-            except Exception as e:
-                print(f"⚠️ {prop} prediction failed: {e}")
-                results[prop] = [None] * len(smiles_list)
-
-        return results
-
+        """Predict all properties for a batch of SMILES."""
+        return {
+            prop: self._predict_batch(prop, smiles_list)
+            for prop in ['cn', 'ysi', 'bp', 'density', 'lhv', 'dynamic_viscosity']  # Check all possible properties
+            if prop in self.predictors  # Only predict if predictor exists
+        }
+    
+    def is_valid(self, property_name: str, value: Optional[float]) -> bool:
+        """Check if a property value is valid according to config rules."""
+        if value is None:
+            return True
+        validator = self.validators.get(property_name)
+        return validator(value) if validator else True
 
 
 class Population:
@@ -302,33 +275,14 @@ class Population:
         return sum(self.add_molecule(mol) for mol in molecules)
     
     def pareto_front(self) -> List[Molecule]:
-        """Extract Pareto front using optimized vectorized operations."""
+        """Extract the Pareto front from the population."""
         if not self.config.minimize_ysi:
             return []
         
-        n = len(self.molecules)
-        if n == 0:
-            return []
-        
-        # Create numpy arrays for vectorized operations
-        cn_errors = np.array([m.cn_error for m in self.molecules])
-        ysis = np.array([m.ysi for m in self.molecules])
-        
-        # Vectorized dominance check
-        is_pareto = np.ones(n, dtype=bool)
-        for i in range(n):
-            if not is_pareto[i]:
-                continue
-            # Check if any other point dominates point i
-            dominates_i = (
-                (cn_errors <= cn_errors[i]) & 
-                (ysis <= ysis[i]) & 
-                ((cn_errors < cn_errors[i]) | (ysis < ysis[i]))
-            )
-            dominates_i[i] = False  # Don't compare with itself
-            is_pareto[i] = not np.any(dominates_i)
-        
-        return [self.molecules[i] for i in np.where(is_pareto)[0]]
+        return [
+            mol for mol in self.molecules
+            if not any(other.dominates(mol) for other in self.molecules if other is not mol)
+        ]
     
     def get_survivors(self) -> List[Molecule]:
         """Select survivors for the next generation."""
@@ -362,9 +316,9 @@ class Population:
 
 
 class MolecularEvolution:
-    """Main evolutionary algorithm coordinator with optimized performance."""
+    """Main evolutionary algorithm coordinator."""
     
-    REP_DB_PATH = "diesel_fragments.db"
+    REP_DB_PATH = PROJECT_ROOT / "frag_db" / "diesel_fragments.db"
     
     def __init__(self, config: EvolutionConfig):
         self.config = config
@@ -372,133 +326,59 @@ class MolecularEvolution:
         self.population = Population(config)
     
     def _mutate_molecule(self, mol: Chem.Mol) -> List[str]:
-        """Generate mutations for a molecule using CREM with set-based deduplication."""
+        """Generate mutations for a molecule using CREM."""
         try:
-            mutants = set(mutate_mol(
+            mutants = list(mutate_mol(
                 mol,
                 db_name=str(self.REP_DB_PATH),
                 max_size=2,
                 return_mol=False
             ))
-            # Single set operation instead of list comprehension
-            return list(mutants - self.population.seen_smiles)
+            return [m for m in mutants if m and m not in self.population.seen_smiles]
         except Exception:
             return []
     
     def _create_molecules(self, smiles_list: List[str]) -> List[Molecule]:
-        """Create Molecule objects from SMILES with vectorized validation."""
+        """Create Molecule objects from SMILES with predictions."""
         if not smiles_list:
             return []
         
         # Get all predictions at once
         predictions = self.predictor.predict_all_properties(smiles_list)
         
-        # Vectorized validation using numpy
-        n = len(smiles_list)
-        cn_vals = np.array(predictions.get('cn', [None] * n))
-        valid_mask = ~np.isnan(cn_vals)  # Start with CN validity
-        
-        if self.config.minimize_ysi:
-            ysi_vals = np.array(predictions.get('ysi', [None] * n))
-            valid_mask &= ~np.isnan(ysi_vals)
-        
-        # Vectorized constraint checking
-        if 'bp' in predictions and self.config.use_bp_filter:
-            bp_vals = np.array([v if v is not None else np.nan for v in predictions['bp']])
-            valid_mask &= (bp_vals >= self.config.min_bp) & (bp_vals <= self.config.max_bp)
-        
-        if 'density' in predictions and self.config.use_density_filter:
-            density_vals = np.array([v if v is not None else np.nan for v in predictions['density']])
-            valid_mask &= (density_vals > self.config.min_density)
-        
-        if 'lhv' in predictions and self.config.use_lhv_filter:
-            lhv_vals = np.array([v if v is not None else np.nan for v in predictions['lhv']])
-            valid_mask &= (lhv_vals > self.config.min_lhv)
-        
-        if 'dynamic_viscosity' in predictions and self.config.use_dynamic_viscosity_filter:
-            dv_vals = np.array([v if v is not None else np.nan for v in predictions['dynamic_viscosity']])
-            valid_mask &= (dv_vals > self.config.min_dynamic_viscosity) & (dv_vals <= self.config.max_dynamic_viscosity)
-        
-        # Create molecules only for valid indices
         molecules = []
-        for i in np.where(valid_mask)[0]:
+        for i, smiles in enumerate(smiles_list):
+            # Extract predictions for this molecule
+            props = {k: v[i] for k, v in predictions.items()}
+            
+            # Validate required properties
+            if props['cn'] is None:
+                continue
+            if self.config.minimize_ysi and props['ysi'] is None:
+                continue
+            
+            # Validate filtered properties
+            if not all(self.predictor.is_valid(k, props[k]) for k in ['bp', 'density', 'lhv', 'dynamic_viscosity']):
+                continue
+            
             molecules.append(Molecule(
-                smiles=smiles_list[i],
-                cn=predictions['cn'][i],
-                cn_error=abs(predictions['cn'][i] - self.config.target_cn),
-                bp=predictions.get('bp', [None]*n)[i],
-                ysi=predictions.get('ysi', [None]*n)[i],
-                density=predictions.get('density', [None]*n)[i],
-                lhv=predictions.get('lhv', [None]*n)[i],
-                dynamic_viscosity=predictions.get('dynamic_viscosity', [None]*n)[i]
+                smiles=smiles,
+                cn=props['cn'],
+                cn_error=abs(props['cn'] - self.config.target_cn),
+                bp=props['bp'],
+                ysi=props['ysi'],
+                density=props['density'],
+                lhv=props['lhv'],
+                dynamic_viscosity=props['dynamic_viscosity']
             ))
         
         return molecules
     
     def initialize_population(self, initial_smiles: List[str]) -> int:
-   
-        cache_path = INITIAL_PRED_CACHE
-        cache_path.parent.mkdir(exist_ok=True)
-
-        if cache_path.exists():
-            print("✓ Loading cached initial predictions")
-            df_pred = pd.read_parquet(cache_path)
-        else:
-            print("Predicting properties for initial population (cached)...")
-            predictions = self.predictor.predict_all_properties(initial_smiles)
-
-            df_pred = pd.DataFrame({
-                "smiles": initial_smiles,
-                **predictions
-            })
-
-            df_pred.to_parquet(cache_path)
-
-        # --- Apply constraints & build Molecules ---
-        molecules = []
-
-        for _, row in df_pred.iterrows():
-            if row["cn"] is None:
-                continue
-
-            if self.config.minimize_ysi and pd.isna(row.get("ysi")):
-                continue
-
-            if self.config.use_bp_filter:
-                if not (self.config.min_bp <= row["bp"] <= self.config.max_bp):
-                    continue
-
-            if self.config.use_density_filter:
-                if row["density"] <= self.config.min_density:
-                    continue
-
-            if self.config.use_lhv_filter:
-                if row["lhv"] <= self.config.min_lhv:
-                    continue
-
-            if self.config.use_dynamic_viscosity_filter:
-                if not (
-                    self.config.min_dynamic_viscosity
-                    < row["dynamic_viscosity"]
-                    <= self.config.max_dynamic_viscosity
-                ):
-                    continue
-
-            molecules.append(
-                Molecule(
-                    smiles=row["smiles"],
-                    cn=row["cn"],
-                    cn_error=abs(row["cn"] - self.config.target_cn),
-                    bp=row["bp"],
-                    ysi=row.get("ysi"),
-                    density=row["density"],
-                    lhv=row["lhv"],
-                    dynamic_viscosity=row["dynamic_viscosity"]
-                )
-            )
-
+        """Initialize the population from initial SMILES."""
+        print("Predicting properties for initial population...")
+        molecules = self._create_molecules(initial_smiles)
         return self.population.add_molecules(molecules)
-
     
     def _log_generation_stats(self, generation: int):
         """Log statistics for the current generation."""
@@ -534,40 +414,45 @@ class MolecularEvolution:
                          f"Pareto size: {len(front)}")
         
         print(print_msg)
-       
+
     
     def _generate_offspring(self, survivors: List[Molecule]) -> List[Molecule]:
-        """Generate offspring from survivors with parallel mutation."""
+        """Generate offspring from survivors."""
         target_count = self.config.population_size - len(survivors)
         max_attempts = target_count * self.config.max_offspring_attempts
         
-        # Generate parent pool
-        parents = [random.choice(survivors) for _ in range(max_attempts)]
-        parent_mols = [p.get_mol() for p in parents]  # Use cached Mol objects
-        parent_mols = [m for m in parent_mols if m is not None]
+        all_children = []
+        new_molecules = []
         
-        # Parallel mutation generation
-        print(f"  → Generating mutations in parallel ({len(parent_mols)} parents)...")
-        all_children_nested = Parallel(n_jobs=self.config.n_jobs, batch_size=10)(
-            delayed(self._mutate_molecule)(mol) for mol in parent_mols
-        )
+        for attempt in range(max_attempts):
+            if len(new_molecules) >= target_count:
+                break
+            
+            # Generate mutations
+            parent = random.choice(survivors)
+            mol = Chem.MolFromSmiles(parent.smiles)
+            if mol is None:
+                continue
+            
+            children = self._mutate_molecule(mol)
+            all_children.extend(children[:self.config.mutations_per_parent])
+            
+            # Process in batches
+            if len(all_children) >= self.config.batch_size:
+                print(f"  → Evaluating batch of {len(all_children)} offspring...")
+                new_molecules.extend(self._create_molecules(all_children))
+                all_children = []
         
-        # Flatten and limit
-        all_children = [child for children in all_children_nested for child in children]
-        all_children = all_children[:target_count * 3]  # Reasonable limit
-        
-        # Batch evaluation
+        # Process remaining children
         if all_children:
-            print(f"  → Evaluating {len(all_children)} offspring...")
-            new_molecules = self._create_molecules(all_children)
-            all_children.clear()  # Explicit memory cleanup
-            return new_molecules
+            print(f"  → Evaluating final batch of {len(all_children)} offspring...")
+            new_molecules.extend(self._create_molecules(all_children))
         
-        return []
+        return new_molecules
     
     def _run_evolution_loop(self):
-        """Run the main evolution loop with progress tracking."""
-        for gen in tqdm(range(1, self.config.generations + 1), desc="Evolution"):
+        """Run the main evolution loop."""
+        for gen in range(1, self.config.generations + 1):
             self._log_generation_stats(gen)
             
             survivors = self.population.get_survivors()
@@ -608,8 +493,14 @@ class MolecularEvolution:
     def evolve(self) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """Run the evolutionary algorithm."""
         # Initialize
-        init_smiles = df["SMILES"].sample(200, random_state=42).tolist()
-        init_count = self.initialize_population(init_smiles)
+        df_bins = pd.qcut(df["cn"], q=30)
+        initial_smiles = (
+            df.groupby(df_bins)
+            .apply(lambda x: x.sample(20, random_state=42))
+            .reset_index(drop=True)["SMILES"]
+            .tolist()
+        )
+        init_count = self.initialize_population(initial_smiles)
 
         if init_count == 0:
             print("❌ No valid initial molecules")
@@ -627,7 +518,7 @@ class MolecularEvolution:
 def get_user_config() -> EvolutionConfig:
     """Get configuration from user input."""
     print("\n" + "="*70)
-    print("MOLECULAR EVOLUTION WITH GENETIC ALGORITHM (OPTIMIZED)")
+    print("MOLECULAR EVOLUTION WITH GENETIC ALGORITHM")
     print("="*70)
     
     while True:
@@ -651,14 +542,14 @@ def save_results(final_df: pd.DataFrame, pareto_df: pd.DataFrame, minimize_ysi: 
     if minimize_ysi and not pareto_df.empty:
         pareto_df.to_csv(results_dir / "pareto_front.csv", index=False)
     
-    print("\n✓ Saved to results/")
+    print("\nSaved to results/")
 
 
 def display_results(final_df: pd.DataFrame, pareto_df: pd.DataFrame, minimize_ysi: bool):
     """Display results to console."""
     cols = (["rank", "smiles", "cn", "cn_error", "ysi", "bp", "density", "lhv", "dynamic_viscosity"])
     
-    print("\n=== TOP 10 (sorted) ===")
+    print("\n=== Best Candidates ===")
     print(final_df.head(10)[cols].to_string(index=False))
     
     if minimize_ysi and not pareto_df.empty:
@@ -666,39 +557,15 @@ def display_results(final_df: pd.DataFrame, pareto_df: pd.DataFrame, minimize_ys
         print(pareto_df[["rank", "smiles", "cn", "cn_error", "ysi", "bp", "density", "lhv", "dynamic_viscosity"]]
               .head(20).to_string(index=False))
 
-
 def main():
-    """Main execution function with optional profiling."""
-    import cProfile
-    import pstats
-    
+    """Main execution function."""
     config = get_user_config()
-    
-    # Optional profiling
-    profiler = None
-    if os.environ.get('PROFILE'):
-        profiler = cProfile.Profile()
-        profiler.enable()
-    
-    project_name = "cetane-ysi-pareto" if config.minimize_ysi else "cetane-optimization"
-    
     
     evolution = MolecularEvolution(config)
     final_df, pareto_df = evolution.evolve()
-    
-   
     # Display and save results
     display_results(final_df, pareto_df, config.minimize_ysi)
     save_results(final_df, pareto_df, config.minimize_ysi)
-    
-    # Print profiling stats if enabled
-    if profiler:
-        profiler.disable()
-        stats = pstats.Stats(profiler)
-        stats.sort_stats('cumulative')
-        print("\n=== PROFILING STATS (Top 20) ===")
-        stats.print_stats(20)
-
 
 if __name__ == "__main__":
     main()
